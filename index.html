@@ -42,6 +42,7 @@
     color-scheme: dark;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; }
 body {
   background: var(--bg); color: var(--fg);
@@ -366,7 +367,13 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
 
   function fail(error) {
     console.error(error);
-    setStatus("warn", "Kunde inte spara just nu. Kontrollera anslutningen och försök igen.");
+    const msg = (error && (error.message || error.details || error.hint)) || "";
+    const code = (error && error.code) || "";
+    let hint = "Kunde inte spara just nu. Kontrollera anslutningen och försök igen.";
+    if (code === "42501" || /permission denied/i.test(msg)) hint = "Databasen nekar åtkomst. Kör den senaste supabase-setup.sql i SQL Editor igen.";
+    else if (code === "42P01" || code === "PGRST205" || /does not exist|could not find the table/i.test(msg)) hint = "Tabellerna hittas inte. Kör supabase-setup.sql i SQL Editor.";
+    else if (/JWT|apikey|api key|Invalid API key/i.test(msg)) hint = "Nyckeln i index.html stämmer inte. Kontrollera SUPABASE_ANON_KEY.";
+    setStatus("warn", hint + (msg ? " (Fel: " + (code ? code + " " : "") + msg + ")" : ""));
   }
 
   // ---------- Inloggning ----------
@@ -388,9 +395,11 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
   });
   $("logout").addEventListener("click", () => sb.auth.signOut());
 
+  let authKnown = false;
   sb.auth.onAuthStateChange((_event, session) => {
     const u = session ? session.user : null;
-    if ((u && u.id) === (user && user.id)) return;
+    if (authKnown && (u && u.id) === (user && user.id)) return;
+    authKnown = true;
     user = u;
     if (user) showApp(); else showLogin();
   });
