@@ -210,6 +210,7 @@ textarea { resize: none; overflow: hidden; }
 .auth p { margin: 0; color: var(--muted); font-size: 14px; }
 .auth .msg { color: var(--danger); }
 .auth .msg.ok { color: var(--accent); }
+#logout { margin-left: auto; }
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 code { font-family: var(--font-mono); font-size: 13px; }
 </style>
@@ -338,6 +339,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
   function setStatus(kind, text) {
     $("status").className = "status " + kind;
     $("status-text").textContent = text;
+    $("status").hidden = !text;
   }
   function stamp(v) {
     if (!v) return "";
@@ -419,7 +421,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
     channel = sb.channel("min-dag")
       .on("postgres_changes", { event: "*", schema: "public", table: "todos" }, loadTodos)
       .on("postgres_changes", { event: "*", schema: "public", table: "notes" }, loadNotes)
-      .subscribe((s) => { if (s === "SUBSCRIBED") setStatus("ok", "Synkas mellan alla dina enheter · " + user.email); });
+      .subscribe((s) => { if (s === "SUBSCRIBED") setStatus("ok", ""); });
   }
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && user) { loadTodos(); loadNotes(); }
