@@ -152,6 +152,30 @@ button:disabled { opacity: .5; cursor: default; }
 .todo-meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding-left: 8px; }
 .todo-meta:empty { display: none; }
 
+/* Hygien: femveckorsschema under datumet */
+.hygien { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; display: grid; gap: 10px; }
+.hygien h2 { font-size: 18px; }
+.hyg-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hyg-actions { display: flex; align-items: center; gap: 6px; }
+.hyg-save { padding: 5px 14px; font-size: 13px; }
+.hyg-msg { font-size: 12px; color: var(--danger); }
+.hyg-input { font: inherit; font-size: 15px; padding: 4px 8px; border-radius: 6px; background: var(--surface); }
+.empty-place { color: var(--muted); }
+.hyg-edit-week { display: flex; align-items: center; gap: 4px; }
+.hyg-edit-week .hyg-input { width: 4.2em; font-family: var(--font-mono); font-size: 13px; padding: 2px 6px; }
+.hyg-weeks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.hyg-weeks li { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; display: grid; gap: 2px; background: var(--bg); min-width: 0; }
+.hyg-week { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hyg-place { font-size: 15px; overflow-wrap: anywhere; }
+.hyg-weeks li.now { border-color: var(--brand); box-shadow: inset 3px 0 0 var(--brand); }
+.hyg-weeks li.now .hyg-week { color: var(--fg); font-weight: 700; }
+.hyg-weeks li.now .hyg-place { font-weight: 800; }
+@media (max-width: 640px) {
+  .hyg-weeks { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .hyg-weeks li { grid-template-columns: 4.5em minmax(0, 1fr); align-items: baseline; border: none; border-top: 1px solid var(--line); border-radius: 0; background: transparent; padding: 7px 4px 7px 12px; }
+  .hyg-weeks li:first-child { border-top: none; }
+  .hyg-weeks li.now { box-shadow: inset 3px 0 0 var(--brand); }
+}
 .todo-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
 
 /* Todo list */
@@ -229,10 +253,23 @@ code { font-family: var(--font-mono); font-size: 13px; }
     <div class="clock" id="clock">--:--</div>
   </header>
 
+
   <div class="topbar">
     <div class="status" id="status"><span class="dot"></span><span id="status-text">Startar …</span></div>
     <button type="button" class="ghost" id="logout" hidden>Logga ut</button>
   </div>
+  <section class="hygien" id="hygien" hidden aria-labelledby="hyg-h">
+    <div class="hyg-head">
+      <h2 id="hyg-h">Hygien</h2>
+      <div class="hyg-actions">
+        <span class="hyg-msg" id="hyg-msg" role="status"></span>
+        <button type="button" class="ghost" id="hyg-edit">Redigera</button>
+        <button type="button" class="ghost" id="hyg-cancel" hidden>Avbryt</button>
+        <button type="button" class="hyg-save" id="hyg-save" hidden>Spara</button>
+      </div>
+    </div>
+    <ol class="hyg-weeks" id="hyg-weeks"></ol>
+  </section>
 
   <section class="panel auth" id="auth" hidden aria-labelledby="auth-h">
     <h2 id="auth-h">Logga in</h2>
@@ -357,6 +394,18 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
     return;
   }
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  window.hygStore = {
+    load: async () => {
+      const { data, error } = await sb.from("hygien_flytt").select("slot, delta");
+      if (error) { fail(error); return {}; }
+      const m = {}; data.forEach((r) => { if (r.delta) m[r.slot] = r.delta; }); return m;
+    },
+    save: async (rows) => {
+      const keep = rows.filter((r) => r.delta), drop = rows.filter((r) => !r.delta).map((r) => r.slot);
+      if (keep.length) { const { error } = await sb.from("hygien_flytt").upsert(keep, { onConflict: "user_id,slot" }); if (error) { fail(error); throw error; } }
+      if (drop.length) { const { error } = await sb.from("hygien_flytt").delete().in("slot", drop); if (error) { fail(error); throw error; } }
+    },
+  };
 
   // ---------- State ----------
   let user = null;
@@ -410,13 +459,14 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
     ready = false;
     if (channel) { sb.removeChannel(channel); channel = null; }
     todos = []; notes = [];
-    $("app").hidden = true; $("logout").hidden = true; $("auth").hidden = false;
+    $("app").hidden = true; $("logout").hidden = true; $("auth").hidden = false; $("hygien").hidden = true;
     setStatus("", "Inte inloggad");
   }
   async function showApp() {
-    $("auth").hidden = true; $("app").hidden = false; $("logout").hidden = false;
+    $("auth").hidden = true; $("app").hidden = false; $("logout").hidden = false; $("hygien").hidden = false;
     setStatus("", "Hämtar dina saker …");
     ready = true;
+    if (window.hygReload) window.hygReload();
     await Promise.all([loadTodos(), loadNotes()]);
     channel = sb.channel("min-dag")
       .on("postgres_changes", { event: "*", schema: "public", table: "todos" }, loadTodos)
@@ -726,6 +776,157 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
   window.addEventListener("resize", () => document.querySelectorAll("textarea").forEach(fit));
   const open = document.getElementById("note-open");
   if (open) open.addEventListener("click", () => setTimeout(() => fit(document.getElementById("note-input")), 40));
+})();
+</script>
+<script>
+// Hygien: orterna går i tur och ordning, en vecka var. Borås startar vecka 49 2026 (måndag 30 nov 2026).
+// Med "Redigera" kan startveckan för en ort flyttas. Alla orter efter flyttas lika mycket,
+// och orten före ligger kvar tills den flyttade orten startar.
+(function () {
+  const PLACES = ["Borås", "Ulricehamn", "Småland", "Skaraborg", "Vårgårda"];
+  const ANCHOR = new Date(2026, 10, 30);
+  const WEEK = 7 * 86400000;
+  const $ = (id) => document.getElementById(id);
+  const mod = (a, b) => ((a % b) + b) % b;
+  function monday(d) { const m = new Date(d.getFullYear(), d.getMonth(), d.getDate()); m.setDate(m.getDate() - ((m.getDay() + 6) % 7)); return m; }
+  function addWeeks(d, n) { const x = new Date(d); x.setDate(x.getDate() + 7 * n); return x; }
+  function isoWeek(d) {
+    const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+    return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
+  }
+  const weeksBetween = (a, b) => Math.round((b - a) / WEEK);
+
+  // shifts: { tur: antal veckor }  — en flytt på tur n gäller tur n och alla efter.
+  let shifts = {};
+  function shiftUpTo(n, sh) { let s = 0; for (const k in sh) if (+k <= n) s += sh[k]; return s; }
+  function start(n, sh) { return addWeeks(ANCHOR, n + shiftUpTo(n, sh || shifts)); }
+  function currentTurn(sh) {
+    const now = monday(new Date());
+    let n = weeksBetween(ANCHOR, now);
+    let guard = 0;
+    while (start(n, sh) > now && guard++ < 2000) n--;
+    while (start(n + 1, sh) <= now && guard++ < 4000) n++;
+    return n;
+  }
+
+  function artifactStore() {
+    let dbp = null;
+    const getDb = () => dbp || (dbp = (window.claude && window.claude.use) ? window.claude.use("db") : Promise.resolve(null));
+    return {
+      watch: async (cb) => {
+        const db = await getDb(); if (!db) return false;
+        db.collection("hygienflytt").onSnapshot((snap) => {
+          const m = {}; snap.docs.forEach((d) => { const v = d.data() || {}; if (v.delta) m[d.id] = v.delta; }); cb(m);
+        }, () => {});
+        return true;
+      },
+      save: async (rows) => {
+        const db = await getDb(); if (!db) throw new Error("Lagringen är inte tillgänglig.");
+        for (const r of rows) {
+          if (r.delta) await db.doc("hygienflytt/" + r.slot).set({ delta: r.delta });
+          else await db.doc("hygienflytt/" + r.slot).delete().catch(() => {});
+        }
+      },
+    };
+  }
+  const store = window.hygStore || artifactStore();
+
+  let editing = false;
+  let lastKey = "";
+
+  function render() {
+    const list = $("hyg-weeks"); if (!list) return;
+    const now = monday(new Date());
+    const n0 = currentTurn();
+    lastKey = now.toDateString() + JSON.stringify(shifts);
+    list.textContent = "";
+    for (let i = 0; i < 5; i++) {
+      const n = n0 + i;
+      const s = start(n);
+      const li = document.createElement("li");
+      if (i === 0) { li.className = "now"; li.setAttribute("aria-current", "true"); }
+      if (editing) {
+        const lab = document.createElement("label"); lab.className = "hyg-week hyg-edit-week";
+        lab.append("V.");
+        const inp = document.createElement("input");
+        inp.type = "number"; inp.min = "1"; inp.max = "53"; inp.inputMode = "numeric";
+        inp.className = "hyg-input"; inp.id = "hyg-turn-" + n; inp.dataset.turn = String(n);
+        inp.value = String(isoWeek(s));
+        inp.setAttribute("aria-label", "Startvecka för " + PLACES[mod(n, 5)]);
+        inp.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); if (e.key === "Escape") stopEdit(); });
+        lab.append(inp);
+        li.append(lab);
+      } else {
+        const wk = document.createElement("span"); wk.className = "hyg-week";
+        const a = isoWeek(s), b = isoWeek(now);
+        wk.textContent = (i === 0 && s < now) ? "V." + a + "–" + b : "V." + a;
+        li.append(wk);
+      }
+      const p = document.createElement("span"); p.className = "hyg-place"; p.textContent = PLACES[mod(n, 5)];
+      li.append(p);
+      list.append(li);
+    }
+    $("hyg-edit").hidden = editing;
+    $("hyg-save").hidden = !editing;
+    $("hyg-cancel").hidden = !editing;
+  }
+  function msg(t) { $("hyg-msg").textContent = t; }
+  function startEdit() { editing = true; msg(""); render(); const f = document.querySelectorAll(".hyg-input")[1]; if (f) f.focus(); }
+  function stopEdit() { editing = false; msg(""); render(); }
+
+  // Hitta den måndag med veckonummer w som ligger närmast "near" (inom ett halvår).
+  function mondayForWeek(w, near) {
+    let best = null;
+    for (let k = -26; k <= 52; k++) {
+      const d = addWeeks(near, k);
+      if (isoWeek(d) === w && (best === null || Math.abs(k) < Math.abs(best.k))) best = { d, k };
+    }
+    return best && best.d;
+  }
+  async function save() {
+    const inputs = [...document.querySelectorAll(".hyg-input")];
+    const next = Object.assign({}, shifts);
+    const changed = {};
+    for (const inp of inputs) {
+      const n = +inp.dataset.turn;
+      const w = parseInt(inp.value, 10);
+      if (!(w >= 1 && w <= 53)) { msg("Skriv ett veckonummer mellan 1 och 53."); inp.focus(); return; }
+      if (isoWeek(start(n, shifts)) === w) continue; // oförändrad: följer med automatiskt
+      const cur = start(n, next);
+      if (isoWeek(cur) === w) continue;
+      const target = mondayForWeek(w, cur);
+      if (!target) { msg("Vecka " + w + " finns inte i närheten. Kontrollera numret."); inp.focus(); return; }
+      if (target <= start(n - 1, next)) { msg(PLACES[mod(n, 5)] + " kan inte starta före " + PLACES[mod(n - 1, 5)] + " (v." + isoWeek(start(n - 1, next)) + ")."); inp.focus(); return; }
+      const delta = weeksBetween(cur, target);
+      next[n] = (next[n] || 0) + delta;
+      if (!next[n]) delete next[n];
+      changed[n] = true;
+    }
+    const rows = Object.keys(changed).map((n) => ({ slot: +n, delta: next[n] || 0 }));
+    shifts = next;
+    editing = false; msg(""); render();
+    if (!rows.length) return;
+    try { await store.save(rows); }
+    catch (e) { console.error(e); msg("Kunde inte spara ändringen. Försök igen."); }
+  }
+  $("hyg-edit").addEventListener("click", startEdit);
+  $("hyg-cancel").addEventListener("click", stopEdit);
+  $("hyg-save").addEventListener("click", save);
+
+  async function reload() {
+    if (store.watch) { await store.watch((m) => { shifts = m; if (!editing) render(); }); return; }
+    if (store.load) { try { shifts = await store.load(); } catch (e) { console.error(e); } if (!editing) render(); }
+  }
+  window.hygReload = () => { if (!store.watch) reload(); };
+  window.__hyg = { start, currentTurn, isoWeek, get shifts() { return shifts; }, set shifts(v) { shifts = v; render(); } };
+  render();
+  reload();
+  setInterval(() => { if (!editing && monday(new Date()).toDateString() + JSON.stringify(shifts) !== lastKey) render(); }, 60000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || editing) return;
+    if (store.load) reload(); else render();
+  });
 })();
 </script>
 </body>
