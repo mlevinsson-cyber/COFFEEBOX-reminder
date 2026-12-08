@@ -181,7 +181,7 @@ button:disabled { opacity: .5; cursor: default; }
 ul.todos { list-style: none; margin: 0; padding: 0; display: grid; }
 ul.todos li {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px; align-items: center;
-  padding: 15px 2px 15px 18px; border-top: 1px solid var(--line);
+  padding: 15px 2px 15px 18px; border-top: 1px solid var(--line); border-radius: 8px;
 }
 ul.todos li:first-child { border-top: none; }
 /* Datum i dag: röd ram. Hög prioritet: ramen pulserar svagt. */
@@ -548,8 +548,11 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
     list.textContent = "";
     const isHigh = (t) => t.priority === "high" ? 1 : 0;
     const dueKey = (t) => t.due || "9999-99-99";
-    const sorted = todos.slice().sort((a, b) => (a.done - b.done) || (isHigh(b) - isHigh(a)) ||
-      (dueKey(a) < dueKey(b) ? -1 : dueKey(a) > dueKey(b) ? 1 : 0) ||
+    // Överst: hög prioritet, och vanliga uppgifter vars datum är i dag eller redan passerat.
+    const todayISO = localISO(new Date());
+    const isTop = (t) => (t.priority === "high" || (t.due && t.due <= todayISO)) ? 1 : 0;
+    const sorted = todos.slice().sort((a, b) => (a.done - b.done) || (isTop(b) - isTop(a)) ||
+      (dueKey(a) < dueKey(b) ? -1 : dueKey(a) > dueKey(b) ? 1 : 0) || (isHigh(b) - isHigh(a)) ||
       (Date.parse(b.created_at) - Date.parse(a.created_at)));
     const shown = sorted.filter((t) => filter === "all" || (filter === "done" ? t.done : !t.done));
     for (const t of shown) {
