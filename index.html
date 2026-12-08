@@ -720,17 +720,25 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
       draggingNote = true;
       el.classList.add("dragging"); document.body.classList.add("dragging-note");
       const list = $("note-list");
-      const move = (ev) => {
-        const y = ev.clientY;
-        let before = null;
-        for (const c of list.children) {
-          if (c === el) continue;
-          const r = c.getBoundingClientRect();
-          if (y < r.top + r.height / 2) { before = c; break; }
+      let lastY = e.clientY;
+      // Flytta grannarna i stället för den dragna rutan, så att greppet aldrig tappas.
+      const step = () => {
+        for (let guard = 0; guard < 50; guard++) {
+          const next = el.nextElementSibling, prev = el.previousElementSibling;
+          if (next) { const r = next.getBoundingClientRect(); if (lastY > r.top + Math.min(40, r.height / 2)) { list.insertBefore(next, el); continue; } }
+          if (prev) { const r = prev.getBoundingClientRect(); if (lastY < r.bottom - Math.min(40, r.height / 2)) { list.insertBefore(prev, el.nextElementSibling); continue; } }
+          break;
         }
-        if (before !== el.nextElementSibling && before !== el) list.insertBefore(el, before);
       };
+      const move = (ev) => { lastY = ev.clientY; step(); };
+      // Rulla sidan när man drar nära skärmens över- eller underkant.
+      const auto = setInterval(() => {
+        const edge = 70, h = window.innerHeight;
+        if (lastY > h - edge) { window.scrollBy(0, Math.ceil((lastY - (h - edge)) / 4) + 4); step(); }
+        else if (lastY < edge) { window.scrollBy(0, -(Math.ceil((edge - lastY) / 4) + 4)); step(); }
+      }, 16);
       const up = () => {
+        clearInterval(auto);
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", up);
@@ -744,7 +752,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
     });
     handle.addEventListener("keydown", (e) => {
       const list = $("note-list");
-      if (e.key === "ArrowUp" && el.previousElementSibling) { e.preventDefault(); list.insertBefore(el, el.previousElementSibling); handle.focus(); commitOrder(); }
+      if (e.key === "ArrowUp" && el.previousElementSibling) { e.preventDefault(); list.insertBefore(el.previousElementSibling, el.nextElementSibling); handle.focus(); commitOrder(); }
       if (e.key === "ArrowDown" && el.nextElementSibling) { e.preventDefault(); list.insertBefore(el.nextElementSibling, el); handle.focus(); commitOrder(); }
     });
   }
