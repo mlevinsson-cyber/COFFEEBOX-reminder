@@ -184,6 +184,16 @@ ul.todos li {
   padding: 15px 2px 15px 18px; border-top: 1px solid var(--line);
 }
 ul.todos li:first-child { border-top: none; }
+/* Datum i dag: röd ram. Hög prioritet: ramen pulserar svagt. */
+ul.todos li.due-today { outline: 2px solid var(--danger); outline-offset: -2px; border-radius: 8px; }
+ul.todos li.due-today + li { border-top-color: transparent; }
+ul.todos li.high.due-today { animation: duePulse 1.8s ease-in-out infinite; background: color-mix(in srgb, var(--danger) 10%, transparent); }
+@keyframes duePulse {
+  0%, 100% { outline-color: var(--danger); }
+  50% { outline-color: color-mix(in srgb, var(--danger) 25%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { ul.todos li.high.due-today { animation: none; } }
+
 ul.todos input[type=checkbox] { width: 19px; height: 19px; accent-color: var(--brand); margin: 0; cursor: pointer; }
 .todo-text { overflow-wrap: anywhere; padding-left: 8px; }
 li.done .todo-text { color: var(--muted); text-decoration: line-through; }
@@ -545,7 +555,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
     for (const t of shown) {
       const high = t.priority === "high";
       const li = document.createElement("li");
-      li.className = (t.done ? "done " : "") + (high && !t.done ? "high" : "");
+      li.className = (t.done ? "done " : "") + (high && !t.done ? "high" : "") + (!t.done && t.due === localISO(new Date()) ? " due-today" : "");
       const cb = document.createElement("input");
       cb.type = "checkbox"; cb.checked = !!t.done; cb.id = "cb-" + t.id;
       cb.setAttribute("aria-label", "Markera som klar");
