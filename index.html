@@ -122,8 +122,8 @@ input[type=date] {
 input[type=date]:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
 .todo-main { display: grid; gap: 3px; min-width: 0; }
 .due {
-  justify-self: start; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums;
-  padding: 1px 7px; border-radius: 6px; border: 1px dashed var(--line); background: transparent; color: var(--muted);
+  justify-self: start; font-family: var(--font-mono); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums;
+  padding: 2px 8px; border-radius: 6px; border: 1px dashed var(--line); background: transparent; color: var(--fg);
 }
 .due.set { border-style: solid; }
 .due.today { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
@@ -209,6 +209,12 @@ textarea { resize: none; overflow: hidden; }
 #note-input { min-height: 4.5em; }
 .note input.note-title:focus, .note textarea:focus { outline: none; }
 .note:focus-within { border-color: var(--accent); }
+.note-top { display: flex; align-items: center; gap: 8px; }
+.note-top .note-title { flex: 1; min-width: 0; }
+.note-drag { background: transparent; border: none; color: var(--muted); padding: 4px 6px; cursor: grab; touch-action: none; border-radius: 6px; line-height: 0; }
+.note-drag:hover, .note-drag:focus-visible { color: var(--fg); background: var(--line); }
+.note.dragging { box-shadow: 0 10px 28px rgba(0,0,0,.22); border-color: var(--accent); position: relative; z-index: 2; }
+body.dragging-note, body.dragging-note * { cursor: grabbing !important; user-select: none; }
 .note-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .stamp { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
 
@@ -337,8 +343,8 @@ code { font-family: var(--font-mono); font-size: 13px; }
 // ======================================================================
 //  FYLL I DESSA TVÅ RADER (Supabase > Project Settings > API)
 // ======================================================================
-const SUPABASE_URL = "https://kjewhyajsavdemkeqbse.supabase.co";      // t.ex. https://abcdefgh.supabase.co
-const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // den långa "anon public"-nyckeln
+const SUPABASE_URL = "KLISTRA_IN_PROJECT_URL_HÄR";      // t.ex. https://abcdefgh.supabase.co
+const SUPABASE_ANON_KEY = "KLISTRA_IN_ANON_PUBLIC_KEY_HÄR"; // den långa "anon public"-nyckeln
 // ======================================================================
 
 (function () {
@@ -662,8 +668,9 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
     notes = data; renderNotes();
   }
   function renderNotes() {
+    if (draggingNote) return;
     const list = $("note-list");
-    const sorted = notes.slice().sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+    const sorted = notes.slice().sort(noteCmp);
     const active = document.activeElement && document.activeElement.closest(".note");
     const activeId = active ? active.dataset.id : null;
     const existing = new Map([...list.children].map((el) => [el.dataset.id, el]));
@@ -684,6 +691,77 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
     if (activeId) { for (const el of els) if (!el.isConnected) list.prepend(el); }
     else { list.textContent = ""; list.append(...els); }
     $("note-empty").hidden = notes.length > 0;
+  }
+  // ---------- Ordning på anteckningar (dra i handtaget uppe till höger) ----------
+  let draggingNote = false;
+  function notePos(n) { return typeof n.position === "number" ? n.position : null; }
+  function noteTime(n) { return n.updated || Date.parse(n.updated_at) || 0; }
+  function noteCmp(a, b) {
+    const pa = notePos(a), pb = notePos(b);
+    if (pa !== null && pb !== null) return (pa - pb) || (noteTime(b) - noteTime(a));
+    if (pa !== null) return -1;
+    if (pb !== null) return 1;
+    return noteTime(b) - noteTime(a);
+  }
+  function minPos() { let m = 0; for (const n of notes) { const p = notePos(n); if (p !== null && p < m) m = p; } return m; }
+  function commitOrder() {
+    const ids = [...$("note-list").children].map((el) => el.dataset.id);
+    const changes = [];
+    ids.forEach((id, i) => {
+      const n = notes.find((x) => x.id === id);
+      if (n && n.position !== i) { n.position = i; changes.push([id, i]); }
+    });
+    if (changes.length) saveNoteOrder(changes);
+  }
+  function attachDrag(el, handle) {
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      draggingNote = true;
+      el.classList.add("dragging"); document.body.classList.add("dragging-note");
+      const list = $("note-list");
+      const move = (ev) => {
+        const y = ev.clientY;
+        let before = null;
+        for (const c of list.children) {
+          if (c === el) continue;
+          const r = c.getBoundingClientRect();
+          if (y < r.top + r.height / 2) { before = c; break; }
+        }
+        if (before !== el.nextElementSibling && before !== el) list.insertBefore(el, before);
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", up);
+        el.classList.remove("dragging"); document.body.classList.remove("dragging-note");
+        draggingNote = false;
+        commitOrder();
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", up);
+    });
+    handle.addEventListener("keydown", (e) => {
+      const list = $("note-list");
+      if (e.key === "ArrowUp" && el.previousElementSibling) { e.preventDefault(); list.insertBefore(el, el.previousElementSibling); handle.focus(); commitOrder(); }
+      if (e.key === "ArrowDown" && el.nextElementSibling) { e.preventDefault(); list.insertBefore(el.nextElementSibling, el); handle.focus(); commitOrder(); }
+    });
+  }
+  function buildHandle() {
+    const h = document.createElement("button");
+    h.type = "button"; h.className = "note-drag";
+    h.title = "Dra för att flytta";
+    h.setAttribute("aria-label", "Flytta anteckningen. Dra, eller använd pil upp och pil ned.");
+    h.innerHTML = '<svg width="14" height="18" viewBox="0 0 14 18" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="3" r="1.6"/><circle cx="10" cy="3" r="1.6"/><circle cx="4" cy="9" r="1.6"/><circle cx="10" cy="9" r="1.6"/><circle cx="4" cy="15" r="1.6"/><circle cx="10" cy="15" r="1.6"/></g></svg>';
+    return h;
+  }
+
+  async function saveNoteOrder(changes) {
+    for (const [id, p] of changes) {
+      const { error } = await sb.from("notes").update({ position: p }).eq("id", id);
+      if (error) { fail(error); loadNotes(); return; }
+    }
   }
   function buildNote(n) {
     const el = document.createElement("article");
@@ -707,7 +785,11 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
       clearTimeout(armTimer); removeNote(n.id);
     });
     foot.append(st, del);
-    el.append(title, body, foot);
+    const handle = buildHandle();
+    const top = document.createElement("div"); top.className = "note-top";
+    top.append(title, handle);
+    el.append(top, body, foot);
+    attachDrag(el, handle);
     const onInput = () => {
       editing.add(n.id); st.textContent = "Sparar …";
       clearTimeout(pending.get(n.id));
@@ -734,7 +816,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_CpVyhqhgjCD7-6r6ROWYFQ_mG8V6ka-"; // d
     const body = input.value.trim();
     if (!body) return;
     input.value = "";
-    const { data, error } = await sb.from("notes").insert({ title: "", body }).select().single();
+    const { data, error } = await sb.from("notes").insert({ title: "", body, position: minPos() - 1 }).select().single();
     if (error) { fail(error); input.value = body; return; }
     if (!notes.some((n) => n.id === data.id)) notes.push(data);
     renderNotes();
